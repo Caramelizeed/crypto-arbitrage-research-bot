@@ -1,114 +1,91 @@
 import time
-from notifier import send_message
-from arbitrage import find_arbitrage
-from data_fetcher import get_prices_dynamic
-from research import research_exchanges
-from telegram_listener import get_updates, parse_update
-from telegram_ui import send_keyboard
+import requests
+from data_fetcher import fetch_orderbooks
+from arbitrage import generate_signals
+from signal_intelligence import rank_signals, filter_signals, merge_signals
+from telegram_formatter import format_signals
+from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 
-symbols = ["BTC/USDT", "ETH/USDT"]
-COOLDOWN = 60
+COINS = ["BTC/USDT", "ETH/USDT", "SOL/USDT"]
+SLEEP_TIME = 5
+MIN_SIGNALS_TO_SEND = 1
+TRADE_SIZE = 100
+TOP_SIGNALS_PER_COIN = 3
+TOP_ALERT_SIGNALS = 5
 
-last_sent = {}
-selected_exchanges = set()
-
-
-def handle_user_input():
-    global selected_exchanges
-    updates = get_updates()
-    
-    for update in updates:
-        print("Update received:", update)
-        action, data = parse_update(update)
-        
-        # START COMMAND
-        if action == "start":
-            print("START command detected")
-            selected_exchanges.clear()
-            send_keyboard([])
-            send_message("👇 Select exchanges using buttons")
-
-        # ADD CUSTOM EXCHANGE
-        elif action == "add_exchange":
-            if data:
-                valid, invalid = research_exchanges(data)
-                if valid:
-                    for ex in valid.keys():
-                        selected_exchanges.add(ex)
-                    send_message(f"✅ Added: {list(valid.keys())}")
-                    send_keyboard(selected_exchanges)
-                if invalid:
-                    send_message(f"❌ Invalid: {invalid}")
-            else:
-                send_message("❌ Usage: /add exchange_name")
-        
-        # BUTTON CLICK
-        elif action == "button":
-            
-            if data == "done":
-                if selected_exchanges:
-                    send_message(f"✅ Selected: {list(selected_exchanges)}")
-                else:
-                    send_message("❌ No exchanges selected")
-            
-            else:
-                # Toggle selection
-                if data in selected_exchanges:
-                    selected_exchanges.remove(data)
-                else:
-                    selected_exchanges.add(data)
-                
-                send_keyboard(selected_exchanges)
+last_sent = set()
 
 
-def run():
-    send_message("🤖 Bot Ready. Type /start")
-    
+def send_telegram(message):
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": message,
+        "parse_mode": "Markdown"
+    }
+
+    try:
+        requests.post(url, json=payload)
+    except Exception as e:
+        print("Telegram Error:", e)
+
+
+def process_coin(coin):
+    orderbooks = fetch_orderbooks(coin)
+
+    if len(orderbooks) < 2:
+        return []
+
+    signals = generate_signals(orderbooks, coin, trade_size=TRADE_SIZE)
+
+    if not signals:
+        return []
+
+    signals = rank_signals(signals)
+    signals = filter_signals(signals)
+    merged = merge_signals(signals)
+
+    final_signals = rank_signals(signals + merged)
+
+    return final_signals[:TOP_SIGNALS_PER_COIN]
+
+
+def main():
+    print("🚀 Live Signal Engine Started...")
+
     while True:
-        start = time.time()
-        current_time = time.time()
-        
-        handle_user_input()
-        
-        if not selected_exchanges:
-            print("Waiting for user selection...")
-            time.sleep(1)
-            continue
-        
-        valid_exchanges, invalid_exchanges = research_exchanges(list(selected_exchanges))
-        print("Selected exchanges:", selected_exchanges)
-        print("Valid exchanges:", list(valid_exchanges.keys()))
-        if invalid_exchanges:
-            print("Invalid exchange names skipped:", invalid_exchanges)
-            send_message(f"❌ Invalid exchanges skipped: {invalid_exchanges}")
-        
-        for symbol in symbols:
-            prices = get_prices_dynamic(valid_exchanges, symbol)
-            print("Prices fetched for", symbol, ":", prices)
-            
-            opps = find_arbitrage(prices)
-            
-            if opps:
-                for o in opps:
-                    key = f"{symbol}-{o['buy']}-{o['sell']}"
-                    
-                    if key not in last_sent or (current_time - last_sent[key]) > COOLDOWN:
-                        
-                        message = f"""
-🔥 Arbitrage Opportunity
+        all_signals = []
 
-Coin: {symbol}
-Buy: {o['buy']}
-Sell: {o['sell']}
-Profit: {o['profit_pct']:.2f}%
-"""
-                        send_message(message)
-                        
-                        last_sent[key] = current_time
-        
-        elapsed = time.time() - start
-        time.sleep(max(0.5, 1 - elapsed))
+        for coin in COINS:
+            print(f"Scanning {coin}...")
+            coin_signals = process_coin(coin)
+            all_signals.extend(coin_signals)
+
+        if not all_signals:
+            print("No strong signals...")
+            print("Sleeping...\n")
+            time.sleep(SLEEP_TIME)
+            continue
+
+        unique_signals = []
+        for s in all_signals:
+            key = f"{s['type']}_{s.get('buy')}_{s.get('sell')}_{s['coin']}"
+            if key not in last_sent:
+                unique_signals.append(s)
+                last_sent.add(key)
+
+        if len(unique_signals) >= MIN_SIGNALS_TO_SEND:
+            alert_signals = unique_signals[:TOP_ALERT_SIGNALS]
+            message = format_signals(alert_signals)
+            send_telegram(message)
+            print("📤 Sent Telegram Alert")
+        else:
+            print("No new unique signals to send.")
+
+        print("Sleeping...\n")
+        time.sleep(SLEEP_TIME)
 
 
 if __name__ == "__main__":
-    run()
+    main()

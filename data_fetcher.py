@@ -1,32 +1,29 @@
 import ccxt
 
-ALLOWED_EXCHANGES = [
-    "binance",
-    "bybit",
-    "kucoin",
-    "okx",
-    "kraken",
-    "bitfinex",
-    "mexc"
-]
+# initialize exchanges with public-only clients
+exchanges = {
+    "binance": ccxt.binance(),
+    "bybit": ccxt.bybit(),
+    "kucoin": ccxt.kucoin(),
+}
+
+
+def fetch_orderbooks(symbol):
+    orderbooks = {}
+
+    for name, exchange in exchanges.items():
+        try:
+            orderbook = exchange.fetch_order_book(symbol)
+            orderbooks[name] = orderbook
+        except Exception as e:
+            print(f"Error fetching {name} orderbook for {symbol}: {e}")
+
+    return orderbooks
+
 
 def load_exchanges():
-    exchanges = {}
-    
-    for name in ALLOWED_EXCHANGES:
-        try:
-            exchange_class = getattr(ccxt, name)
-            exchanges[name] = exchange_class()
-        except Exception as e:
-            print(f"Error loading {name}: {e}")
-    
     return exchanges
 
-
-exchanges = load_exchanges()
-
-
-# data_fetcher.py
 
 def get_prices_dynamic(exchanges, symbol="BTC/USDT"):
     prices = {}

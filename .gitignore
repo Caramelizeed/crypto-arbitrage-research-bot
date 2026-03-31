@@ -1,0 +1,13 @@
+# env
+.env
+
+# python
+__pycache__/
+*.pyc
+
+# logs
+*.log
+signals_log.json
+
+# OS
+.DS_Store

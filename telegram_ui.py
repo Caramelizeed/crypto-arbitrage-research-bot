@@ -1,9 +1,7 @@
 # telegram_ui.py
 
 import requests
-
-TOKEN = "YOUR_BOT_TOKEN"
-CHAT_ID = "YOUR_CHAT_ID"
+from config import TELEGRAM_BOT_TOKEN as TOKEN, TELEGRAM_CHAT_ID as CHAT_ID
 
 EXCHANGES = [
     "binance", "bybit", "kucoin",

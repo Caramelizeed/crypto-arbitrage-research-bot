@@ -1,6 +1,5 @@
 import requests
-
-TOKEN = "your_bot_token_here"
+from config import TELEGRAM_BOT_TOKEN as TOKEN
 
 last_update_id = None
 
